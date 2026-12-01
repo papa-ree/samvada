@@ -1,0 +1,98 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Skema Samvada lengkap dalam satu file.
+ *
+ * Idempoten: instalasi yang sudah menjalankan migration lama tidak dibuatkan
+ * tabel ulang; kolom yang belum ada ditambahkan di tempat.
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (! Schema::hasTable('samvada_conversations')) {
+            Schema::create('samvada_conversations', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->string('phone_hash', 64)->nullable()->unique();
+                $table->text('phone')->nullable();
+                $table->string('group_jid', 255)->nullable()->unique();
+                $table->string('name', 255)->nullable();
+                $table->string('type', 10);
+                $table->timestamp('last_message_at')->nullable();
+                $table->unsignedInteger('unread_count')->default(0);
+                $table->timestamps();
+
+                $table->index(['type', 'last_message_at']);
+            });
+        }
+
+        if (! Schema::hasTable('samvada_messages')) {
+            Schema::create('samvada_messages', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('conversation_id');
+                $table->string('direction', 10);
+                $table->uuid('reply_to_id')->nullable()->index();
+                $table->text('body')->nullable();
+                $table->string('sender_name', 191)->nullable();
+                $table->string('visibility', 10)->default('reply');
+                $table->string('status', 20)->nullable();
+                $table->text('error')->nullable();
+                $table->string('wara_message_id', 191)->nullable()->unique();
+                $table->string('wara_device_id', 255)->nullable();
+                $table->json('media')->nullable();
+                $table->timestamps();
+
+                $table->foreign('conversation_id')
+                    ->references('id')->on('samvada_conversations')
+                    ->cascadeOnDelete();
+
+                $table->index(['conversation_id', 'created_at']);
+            });
+        } else {
+            Schema::table('samvada_messages', function (Blueprint $table): void {
+                if (! Schema::hasColumn('samvada_messages', 'reply_to_id')) {
+                    $table->uuid('reply_to_id')->nullable()->after('direction')->index();
+                }
+
+                if (! Schema::hasColumn('samvada_messages', 'sender_name')) {
+                    $table->string('sender_name', 191)->nullable()->after('body');
+                }
+
+                if (! Schema::hasColumn('samvada_messages', 'status')) {
+                    $table->string('status', 20)->nullable();
+                }
+
+                if (! Schema::hasColumn('samvada_messages', 'error')) {
+                    $table->text('error')->nullable();
+                }
+            });
+        }
+
+        if (! Schema::hasTable('samvada_contexts')) {
+            Schema::create('samvada_contexts', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('conversation_id');
+                $table->string('context_type', 64);
+                $table->string('context_id', 191);
+                $table->timestamps();
+
+                $table->foreign('conversation_id')
+                    ->references('id')->on('samvada_conversations')
+                    ->cascadeOnDelete();
+
+                $table->unique(['conversation_id', 'context_type', 'context_id'], 'samvada_context_unique');
+            });
+        }
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('samvada_contexts');
+        Schema::dropIfExists('samvada_messages');
+        Schema::dropIfExists('samvada_conversations');
+    }
+};
