@@ -36,28 +36,23 @@ function runSamvadaNameSync(): void
     app()->call([new SyncConversationNames, 'handle']);
 }
 
-it('mengisi nama kontak dari daftar kontak gateway', function () {
-    Http::fake(['gateway.test/user/my/contacts*' => Http::response([
-        'results' => ['data' => [
-            ['jid' => '628123456789@s.whatsapp.net', 'name' => 'Budi Santoso'],
-        ]],
-    ], 200)]);
+it('mengisi nama kontak dari simpanan lokal tanpa menarik address book', function () {
+    WaraContact::query()->create([
+        'device_id' => 'dev-1',
+        'phone' => '628123456789',
+        'name' => 'Budi Santoso',
+    ]);
 
     $conversation = app(ConversationService::class)->forPhone('08123456789');
 
     runSamvadaNameSync();
 
-    Http::assertSent(fn ($request) => str_contains($request->url(), '/user/my/contacts'));
-    expect($conversation->fresh()->name)->toBe('Budi Santoso')
-        ->and(WaraContact::query()
-            ->where('device_id', 'dev-1')
-            ->where('phone_hash', WaraContact::index('628123456789'))
-            ->value('name'))->toBe('Budi Santoso');
+    // Address book disegarkan job harian/manual, bukan saat inbox dibuka.
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/user/my/contacts'));
+    expect($conversation->fresh()->name)->toBe('Budi Santoso');
 });
 
-it('memakai kontak simpanan saat gateway tidak bisa dihubungi', function () {
-    Http::fake(['gateway.test/user/my/contacts*' => Http::response(['code' => 'INTERNAL'], 500)]);
-
+it('memakai kontak simpanan tanpa memanggil gateway', function () {
     WaraContact::query()->create([
         'device_id' => 'dev-1',
         'phone' => '628123456789',
@@ -72,11 +67,11 @@ it('memakai kontak simpanan saat gateway tidak bisa dihubungi', function () {
 });
 
 it('tidak menimpa nama yang sudah tersimpan', function () {
-    Http::fake(['gateway.test/user/my/contacts*' => Http::response([
-        'results' => ['data' => [
-            ['jid' => '628123456789@s.whatsapp.net', 'name' => 'Budi Santoso'],
-        ]],
-    ], 200)]);
+    WaraContact::query()->create([
+        'device_id' => 'dev-1',
+        'phone' => '628123456789',
+        'name' => 'Budi Santoso',
+    ]);
 
     $conversation = app(ConversationService::class)->forPhone('08123456789', 'Nama Lama');
 

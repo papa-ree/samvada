@@ -43,12 +43,9 @@ class SyncConversationNames implements ShouldQueue
 
     protected function syncContacts(ConversationService $conversations, string $deviceId): void
     {
-        try {
-            Wara::syncContacts($deviceId);
-        } catch (Throwable) {
-            // Gateway tidak bisa dihubungi: tetap pakai simpanan terakhir.
-        }
-
+        // Address book disegarkan job `wara:sync-contacts` (harian/manual);
+        // di sini cukup membaca simpanan supaya membuka inbox tidak menunggu
+        // HTTP gateway.
         $names = Wara::contacts($deviceId)
             ->mapWithKeys(function ($contact) use ($conversations): array {
                 $phone = $conversations->normalize($contact->phone);
