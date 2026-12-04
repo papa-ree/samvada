@@ -11,7 +11,9 @@ use Paparee\Rakaca\Enums\SubmissionStatus;
 use Paparee\Rakaca\Models\Form;
 use Paparee\Rakaca\Models\RakacaService;
 use Paparee\Rakaca\Models\RakacaSubmission;
+use Paparee\Rakaca\Samvada\SubmissionContextProvider;
 use Spatie\Permission\Models\Permission;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Concerns\RefreshTestDatabaseSafely;
 
 uses(RefreshTestDatabaseSafely::class);
@@ -88,6 +90,52 @@ it('merender tautan detail pengajuan untuk petugas berizin', function () {
         ->and($contexts[0]->name)->toBe('SUB-SAMVADA')
         ->and($contexts[0]->actions)->toHaveCount(1)
         ->and($contexts[0]->actions[0]['url'])->toContain('/detail');
+});
+
+it('menampilkan aksi ambil alih hanya saat pengajuan siap direview', function () {
+    $user = User::factory()->create();
+    $submission = rakacaSubmissionFor($user, '081234567890');
+
+    Permission::firstOrCreate(['name' => 'submission.read', 'guard_name' => 'web']);
+    Permission::firstOrCreate(['name' => 'submission.update', 'guard_name' => 'web']);
+    $user->givePermissionTo(['submission.read', 'submission.update']);
+    $this->actingAs($user);
+
+    $provider = new SubmissionContextProvider;
+
+    $actions = fn () => collect($provider->resolve($submission->id)->actions)->pluck('action')->filter()->values()->all();
+
+    expect($actions())->toBe([]);
+
+    $submission->update(['status' => SubmissionStatus::SiapDireview->value]);
+
+    expect($actions())->toBe(['take_over']);
+});
+
+it('ambil alih dari sidebar memindahkan pengajuan ke diproses', function () {
+    $user = User::factory()->create();
+    $submission = rakacaSubmissionFor($user, '081234567890');
+    $submission->update(['status' => SubmissionStatus::SiapDireview->value]);
+
+    Permission::firstOrCreate(['name' => 'submission.read', 'guard_name' => 'web']);
+    Permission::firstOrCreate(['name' => 'submission.update', 'guard_name' => 'web']);
+    $user->givePermissionTo(['submission.read', 'submission.update']);
+    $this->actingAs($user);
+
+    $context = (new SubmissionContextProvider)->perform($submission->id, 'take_over');
+
+    expect($submission->fresh()->status)->toBe(SubmissionStatus::Diproses)
+        ->and($context->caption)->toBe(SubmissionStatus::Diproses->label())
+        ->and(collect($context->actions)->pluck('action')->filter()->all())->toBe([]);
+});
+
+it('ambil alih ditolak tanpa izin submission.update', function () {
+    $user = User::factory()->create();
+    $submission = rakacaSubmissionFor($user, '081234567890');
+    $submission->update(['status' => SubmissionStatus::SiapDireview->value]);
+
+    expect(fn () => (new SubmissionContextProvider)->perform($submission->id, 'take_over'))
+        ->toThrow(HttpException::class);
 });
 
 it('menyembunyikan tautan pengajuan tanpa izin submission.read', function () {

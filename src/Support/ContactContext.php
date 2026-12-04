@@ -12,7 +12,7 @@ final class ContactContext
 {
     /**
      * @param  array<string, string>  $fields  label => nilai
-     * @param  array<int, array{label: string, url: string}>  $actions
+     * @param  array<int, array{label: string, url?: string, action?: string, tone?: string}>  $actions  tautan atau aksi yang dijalankan provider
      */
     public function __construct(
         public readonly string $source,

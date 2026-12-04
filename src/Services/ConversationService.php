@@ -114,7 +114,12 @@ class ConversationService
                 'body' => $summary,
             ]);
 
-            $conversation->forceFill(['last_message_at' => $message->created_at])->save();
+            // Pesan sistem adalah notifikasi baru: tandai belum dibaca agar
+            // admin melihatnya di daftar chat, bukan hanya saat membuka chat.
+            $conversation->forceFill([
+                'last_message_at' => $message->created_at,
+                'unread_count' => (int) $conversation->unread_count + 1,
+            ])->save();
 
             return $conversation;
         });

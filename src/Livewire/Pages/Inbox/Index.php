@@ -7,11 +7,14 @@ use Bale\Samvada\Enums\MessageVisibility;
 use Bale\Samvada\Jobs\MarkConversationRead;
 use Bale\Samvada\Jobs\SendMessage;
 use Bale\Samvada\Jobs\SyncConversationNames;
+use Bale\Samvada\Models\Context;
 use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Models\Message;
-use Bale\Samvada\Services\ContextResolver;
+use Bale\Samvada\Services\ConversationService;
 use Bale\Samvada\Support\Media;
 use Bale\Wara\Facades\Wara;
+use Bale\Wara\Models\WaraClient;
+use Bale\Wara\Models\WaraRoute;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -39,6 +42,12 @@ class Index extends Component
     public ?string $replyToId = null;
 
     public bool $internal = false;
+
+    /** Nomor yang diketik pada form "Chat baru" di daftar percakapan. */
+    public string $newChatPhone = '';
+
+    /** Jumlah kartu data terkait yang dirender; "lebih banyak" menaikkannya. */
+    public int $contextLimit = 3;
 
     public string $search = '';
 
@@ -79,6 +88,74 @@ class Index extends Component
         $this->reset(['reply', 'internal', 'replyToId', 'attachment', 'chatSearch']);
         $this->resetErrorBag();
         $this->messageLimit = 30;
+        $this->contextLimit = 3;
+    }
+
+    public function loadMoreContexts(): void
+    {
+        $this->authorize('samvada.read');
+
+        $this->contextLimit += 3;
+    }
+
+    /**
+     * Layani "Chat baru": buat percakapan untuk nomor yang diketik (bila belum
+     * ada) lalu langsung buka. Nomor divalidasi lewat normalisasi Bale Core.
+     */
+    public function startConversation(): void
+    {
+        $this->authorize('samvada.read');
+
+        $conversations = app(ConversationService::class);
+        $phone = $conversations->normalize($this->newChatPhone);
+
+        if ($phone === null) {
+            $this->addError('newChatPhone', __('Nomor WhatsApp tidak valid.'));
+
+            return;
+        }
+
+        $digits = preg_replace('/\D+/', '', $this->newChatPhone) ?? '';
+
+        if (
+            strlen($digits) > 14
+            || (! str_starts_with($digits, '08') && ! str_starts_with($digits, '628'))
+        ) {
+            $this->addError('newChatPhone', __('Gunakan nomor 08 atau 628, maksimal 14 digit.'));
+
+            return;
+        }
+
+        try {
+            $client = WaraRoute::query()
+                ->where('purpose', 'samvada')
+                ->where('outbound_enabled', true)
+                ->whereHas('client', function ($query): void {
+                    $query->where('type', WaraClient::TYPE_SERVICE)
+                        ->where('is_active', true);
+                })
+                ->sole()
+                ->client;
+
+            $registered = Wara::isOnWhatsApp($phone, 'samvada', null, $client);
+        } catch (Throwable $e) {
+            report($e);
+            $this->addError('newChatPhone', __('Nomor belum bisa diperiksa. Coba lagi.'));
+
+            return;
+        }
+
+        if (! $registered) {
+            $this->addError('newChatPhone', __('Nomor tidak terdaftar di WhatsApp.'));
+
+            return;
+        }
+
+        $conversation = $conversations->forPhone($phone);
+
+        $this->reset('newChatPhone');
+        $this->dispatch('samvada-chat-started', id: $conversation->getKey());
+        $this->selectConversation($conversation->getKey());
     }
 
     public function loadOlder(): void
@@ -495,15 +572,24 @@ class Index extends Component
                 ->filter(fn (Message $message): bool => Str::contains((string) $message->body, $term, true))
                 ->keyBy(fn (Message $message): string => (string) $message->getKey());
 
+        // Data domain dimuat lazy oleh tiap kartu, bukan saat chat dirender.
         $contexts = $active !== null
-            ? app(ContextResolver::class)->resolve($active)
-            : [];
+            ? $active->contexts()->orderByDesc('created_at')->get()
+            : collect();
+
+        $contextRefs = $contexts
+            ->take($this->contextLimit)
+            ->map(fn (Context $context) => [
+                'type' => (string) $context->context_type,
+                'id' => (string) $context->context_id,
+            ])->values()->all();
 
         return view('samvada::livewire.pages.inbox.index', [
             'active' => $active,
             'messages' => $messages,
             'hasOlder' => $hasOlder,
-            'contexts' => $contexts,
+            'contextRefs' => $contextRefs,
+            'hasMoreContexts' => $contexts->count() > count($contextRefs),
             'chatTerm' => $term,
             'matches' => $matches,
             'matchCount' => $matches->count(),

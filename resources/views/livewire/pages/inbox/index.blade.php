@@ -2,12 +2,15 @@
 {{-- Ruang kerja chat landlord. Tiga kolom saat lebar cukup, dua kolom di
 tablet, satu kolom bergantian di ponsel. Panel konteks menjadi drawer di
 bawah 1280px. --}}
-<div wire:poll.{{ config('samvada.poll_seconds', 10) }}s @keydown.escape.window="closeChatSearch(); closeMenu()"
+<div wire:poll.{{ config('samvada.poll_seconds', 10) }}s
+    @keydown.escape.window="compose = false; closeChatSearch(); closeMenu()"
+    @samvada-chat-started.window="compose = false; selected = $event.detail.id; mobileOpen = true; $nextTick(() => pin())"
     @contextmenu="if (! $event.target.closest('[data-samvada-message]')) { menu.open = false }"
     class="-mx-4 -mt-5 -mb-10 flex h-[calc(100dvh-var(--cms-topbar-h,4.3125rem))] overflow-hidden bg-white dark:bg-gray-900 sm:-mx-6 md:-mx-8"
     x-data="{
         selected: @js($active?->getKey()),
         mobileOpen: @js($active !== null),
+        compose: false,
         panelOpen: false,
         panelWidth: Math.min(560, Math.max(320, Number(localStorage.getItem('samvada.panelWidth')) || 320)),
         panelResizing: false,
@@ -279,9 +282,10 @@ bawah 1280px. --}}
     <h1 class="sr-only">{{ __('Inbox') }}</h1>
 
     {{-- Daftar percakapan --}}
+    {{-- $data mencegah ReferenceError bila anak Alpine init sebelum scope root ada. --}}
     <aside
         class="min-h-0 w-full flex-col border-r border-gray-200 bg-white dark:border-white/10 dark:bg-gray-900 lg:flex lg:w-[21rem] lg:shrink-0"
-        :class="mobileOpen ? 'max-lg:hidden' : 'flex'" aria-label="{{ __('Daftar percakapan') }}">
+        :class="$data.mobileOpen ? 'max-lg:hidden' : 'flex'" aria-label="{{ __('Daftar percakapan') }}">
 
         <header class="flex h-14 shrink-0 items-center gap-3 border-b border-gray-200 px-4 dark:border-white/10">
             {{-- Monogram panel, bukan status: komponen ini tidak tahu state koneksi device. --}}
@@ -292,9 +296,33 @@ bawah 1280px. --}}
             <div class="min-w-0 flex-1">
                 <p class="truncate text-[13px] font-semibold text-gray-900 dark:text-white">{{ __('Inbox WhatsApp') }}
                 </p>
-                <p class="truncate text-xs text-gray-500 dark:text-gray-400">{{ __('Aduan dan Pengajuan') }}</p>
             </div>
+
+            <button type="button" @click="compose = ! compose; if (compose) { $nextTick(() => $refs.newChatInput?.focus()) }"
+                :aria-expanded="compose ? 'true' : 'false'" aria-controls="samvada-new-chat"
+                class="-mr-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-white"
+                aria-label="{{ __('Chat baru') }}" title="{{ __('Chat baru') }}">
+                <x-lucide-message-square-plus class="size-5" />
+            </button>
         </header>
+
+        <form id="samvada-new-chat" x-show="compose" x-cloak wire:submit="startConversation"
+            class="shrink-0 border-b border-gray-200 px-3 py-2 dark:border-white/10">
+            <label for="samvada-new-chat-phone" class="sr-only">{{ __('Nomor WhatsApp') }}</label>
+            <div class="flex items-center gap-2">
+                <input id="samvada-new-chat-phone" x-ref="newChatInput" type="tel" inputmode="numeric" autocomplete="off"
+                    wire:model="newChatPhone" x-mask="99999999999999" maxlength="14"
+                    placeholder="{{ __('08xx atau 628xx') }}"
+                    class="block w-full min-w-0 rounded-lg border border-transparent bg-gray-100 px-3 py-2 text-[13px] text-gray-900 placeholder-gray-600 transition-colors focus:border-purple-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/25 dark:bg-white/5 dark:text-gray-100 dark:placeholder-gray-400 dark:focus:bg-gray-900">
+                <button type="submit" wire:loading.attr="disabled" wire:target="startConversation"
+                    class="shrink-0 rounded-lg bg-purple-600 px-3 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-purple-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:focus-visible:ring-offset-gray-900">
+                    {{ __('Mulai') }}
+                </button>
+            </div>
+            @error('newChatPhone')
+                <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ $message }}</p>
+            @enderror
+        </form>
 
         <div class="shrink-0 space-y-2 border-b border-gray-200 px-3 py-2 dark:border-white/10">
             <div class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 text-[12px] font-medium dark:bg-white/5"
@@ -376,13 +404,6 @@ bawah 1280px. --}}
 
                         <span class="mt-0.5 flex items-center gap-2">
                             <span class="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                                @if($item->type === 'group')
-                                    {{ __('Grup') }}:
-                                @elseif($item->contexts->isNotEmpty())
-                                    {{ __('Terkait') }}:
-                                @else
-                                    {{ __('Belum terkait') }}:
-                                @endif
                                 @if($last && !$last->isDeleted())
                                     {{ \Illuminate\Support\Str::limit((string) ($last->body ?: $last->mediaLabel()), 60) }}
                                 @elseif($last)
@@ -443,7 +464,7 @@ bawah 1280px. --}}
     </aside>
 
     {{-- Percakapan --}}
-    <section class="min-h-0 min-w-0 flex-1 flex-col lg:flex" :class="mobileOpen ? 'flex' : 'max-lg:hidden'">
+    <section class="min-h-0 min-w-0 flex-1 flex-col lg:flex" :class="$data.mobileOpen ? 'flex' : 'max-lg:hidden'">
         @if(!$active)
             <div class="flex flex-1 flex-col items-center justify-center px-8 text-center">
                 <x-lucide-message-square class="size-8 text-gray-300 dark:text-gray-600" />
@@ -479,7 +500,7 @@ bawah 1280px. --}}
                     <x-lucide-search class="size-5" />
                 </button>
 
-                @if($contexts !== [])
+                @if($contextRefs !== [])
                     <button type="button" x-ref="panelTrigger" @click="openPanel()"
                         class="flex size-9 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-white xl:hidden"
                         :aria-expanded="panelOpen ? 'true' : 'false'" aria-controls="samvada-context-panel"
@@ -909,7 +930,6 @@ bawah 1280px. --}}
                             class="inline-flex cursor-pointer items-center gap-2 py-1 text-xs text-gray-600 dark:text-gray-300">
                             <x-core::checkbox x-model="$wire.internal" />
                             <span>{{ __('Catatan internal') }}</span>
-                            <span class="text-gray-400 dark:text-gray-500">{{ __('hanya di Bale') }}</span>
                         </label>
 
                         @error('reply')
@@ -926,7 +946,7 @@ bawah 1280px. --}}
     </section>
 
     {{-- Panel konteks --}}
-    @if($active && $contexts !== [])
+    @if($active && $contextRefs !== [])
         <aside class="relative hidden shrink-0 border-l border-gray-200 dark:border-white/10 xl:block"
             style="width: var(--samvada-panel-w, 20rem)" aria-label="{{ __('Data terkait') }}">
             <div role="separator" aria-orientation="vertical" tabindex="0"
@@ -939,7 +959,7 @@ bawah 1280px. --}}
                 class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none select-none bg-transparent after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-gray-200 after:transition-colors hover:after:bg-purple-400 focus:outline-none focus-visible:after:bg-purple-500 dark:after:bg-white/15">
             </div>
 
-            @include('samvada::livewire.pages.inbox.section.contact-contexts', ['contexts' => $contexts, 'showClose' => false])
+            @include('samvada::livewire.pages.inbox.section.contact-contexts', ['contextRefs' => $contextRefs, 'hasMore' => $hasMoreContexts, 'showClose' => false])
         </aside>
 
         <div x-show="panelOpen" x-cloak @keydown.escape.window="if (panelOpen) closePanel()"
@@ -948,7 +968,7 @@ bawah 1280px. --}}
 
             <aside id="samvada-context-panel" x-ref="panel" tabindex="-1"
                 class="absolute inset-y-0 right-0 flex w-full max-w-sm flex-col bg-white shadow-xl focus:outline-none dark:bg-gray-900">
-                @include('samvada::livewire.pages.inbox.section.contact-contexts', ['contexts' => $contexts, 'showClose' => true])
+                @include('samvada::livewire.pages.inbox.section.contact-contexts', ['contextRefs' => $contextRefs, 'hasMore' => $hasMoreContexts, 'showClose' => true])
             </aside>
         </div>
     @endif

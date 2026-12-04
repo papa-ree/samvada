@@ -22,23 +22,27 @@ final class ContextResolver
     public function resolve(Conversation $conversation): array
     {
         return $conversation->contexts
-            ->map(fn (Context $context) => $this->resolveOne($context))
+            ->map(fn (Context $context) => $this->resolveType($context->context_type, (string) $context->context_id))
             ->all();
     }
 
-    private function resolveOne(Context $context): ContactContext
+    /**
+     * Dipanggil panel konteks secara lazy: query domain baru terjadi saat
+     * petugas meminta detail, bukan saat percakapan dirender.
+     */
+    public function resolveType(string $type, string $id): ContactContext
     {
-        $provider = $this->registry->provider($context->context_type);
+        $provider = $this->registry->provider($type);
 
         if ($provider === null) {
             return new ContactContext(
-                source: Str::headline($context->context_type),
+                source: Str::headline($type),
                 emptyMessage: __('Data terkait tidak tersedia.'),
             );
         }
 
         try {
-            $resolved = $provider->resolve((string) $context->context_id);
+            $resolved = $provider->resolve($id);
         } catch (Throwable $e) {
             // Panel konteks tidak boleh menjatuhkan halaman chat.
             report($e);

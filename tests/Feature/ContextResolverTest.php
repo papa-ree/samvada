@@ -159,6 +159,9 @@ it('menampilkan aksi buka aduan untuk petugas berizin', function () {
 
     $contexts = app(ContextResolver::class)->resolve($this->conversation->fresh());
 
-    expect($contexts[0]->actions)->toHaveCount(1)
-        ->and($contexts[0]->actions[0]['url'])->toContain('aduan-masuk');
+    // Satu tautan buka + dua tombol cepat (pending: Proses, Selesai).
+    expect($contexts[0]->actions)->toHaveCount(3)
+        ->and($contexts[0]->actions[0]['url'])->toContain('aduan-masuk')
+        ->and($contexts[0]->actions[1]['action'])->toBe('process')
+        ->and($contexts[0]->actions[2]['action'])->toBe('done');
 });

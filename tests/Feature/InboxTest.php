@@ -37,11 +37,68 @@ beforeEach(function () {
     Livewire::actingAs($this->user);
 });
 
-it('menampilkan badge Belum terkait untuk chat tanpa konteks', function () {
+it('menampilkan percakapan tanpa konteks di daftar', function () {
     app(ConversationService::class)->forPhone('081234567890');
 
     Livewire::test(Index::class)
-        ->assertSee('Belum terkait');
+        ->assertSee('6281234567890');
+});
+
+it('membuka chat baru dari nomor WhatsApp yang diketik', function () {
+    samvadaRoute(samvadaClient());
+    samvadaSession();
+    Http::fake([
+        'gateway.test/user/check*' => Http::response([
+            'results' => ['is_on_whatsapp' => true],
+        ], 200),
+    ]);
+
+    Livewire::test(Index::class)
+        ->set('newChatPhone', '0812 3456 7890')
+        ->call('startConversation')
+        ->assertHasNoErrors()
+        ->assertSet('newChatPhone', '');
+
+    $conversation = Conversation::query()->sole();
+
+    expect($conversation->phone)->toBe('6281234567890');
+});
+
+it('menolak nomor WhatsApp tidak valid pada chat baru', function () {
+    Livewire::test(Index::class)
+        ->set('newChatPhone', 'bukan nomor')
+        ->call('startConversation')
+        ->assertHasErrors(['newChatPhone']);
+
+    expect(Conversation::query()->count())->toBe(0);
+});
+
+it('menolak nomor yang tidak terdaftar di WhatsApp', function () {
+    samvadaRoute(samvadaClient());
+    samvadaSession();
+    Http::fake([
+        'gateway.test/user/check*' => Http::response([
+            'results' => ['is_on_whatsapp' => false],
+        ], 200),
+    ]);
+
+    Livewire::test(Index::class)
+        ->set('newChatPhone', '081234567890')
+        ->call('startConversation')
+        ->assertHasErrors(['newChatPhone']);
+
+    expect(Conversation::query()->count())->toBe(0);
+});
+
+it('menolak nomor di luar format 08 atau 628 dan lebih dari 14 digit', function () {
+    foreach (['1234567890', '628123456789012'] as $phone) {
+        Livewire::test(Index::class)
+            ->set('newChatPhone', $phone)
+            ->call('startConversation')
+            ->assertHasErrors(['newChatPhone']);
+    }
+
+    expect(Conversation::query()->count())->toBe(0);
 });
 
 it('menyimpan status queued untuk balasan publik', function () {
@@ -555,6 +612,28 @@ it('menampilkan konteks aduan di panel kanan', function () {
         ->call('selectConversation', Conversation::query()->sole()->getKey())
         ->assertSee('Aduan Frasasti')
         ->assertSee($aduan->ref_code);
+});
+
+it('menampilkan maksimal tiga data terkait terbaru dengan tombol lebih banyak', function () {
+    $conversation = app(ConversationService::class)->forPhone('081234567890');
+
+    foreach (range(1, 4) as $i) {
+        $conversation->contexts()->create([
+            'context_type' => 'contoh',
+            'context_id' => (string) $i,
+        ])->forceFill(['created_at' => now()->addSeconds($i)])->save();
+    }
+
+    Livewire::test(Index::class)
+        ->call('selectConversation', $conversation->getKey())
+        ->assertSet('contextLimit', 3)
+        ->assertSee('Tampilkan lebih banyak')
+        ->assertViewHas('contextRefs', fn (array $refs): bool => count($refs) === 3
+            && array_column($refs, 'id') === ['4', '3', '2'])
+        ->call('loadMoreContexts')
+        ->assertSet('contextLimit', 6)
+        ->assertDontSee('Tampilkan lebih banyak')
+        ->assertViewHas('contextRefs', fn (array $refs): bool => count($refs) === 4);
 });
 
 it('menghapus pesan untuk saya menyisakan tombstone', function () {

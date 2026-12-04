@@ -61,7 +61,8 @@ it('men-seed konteks dan pesan sistem sekali per konteks', function () {
     $conversation = $this->service->seed('frasasti_aduan', 'ref-1', '081234567890', 'Aduan ref-1');
 
     expect($conversation->contexts()->count())->toBe(1)
-        ->and($conversation->messages()->count())->toBe(1);
+        ->and($conversation->messages()->count())->toBe(1)
+        ->and($conversation->unread_count)->toBe(1);
 
     $message = $conversation->messages()->first();
 
@@ -73,7 +74,8 @@ it('men-seed konteks dan pesan sistem sekali per konteks', function () {
 
     expect($again->getKey())->toBe($conversation->getKey())
         ->and($again->contexts()->count())->toBe(1)
-        ->and($again->messages()->count())->toBe(1);
+        ->and($again->messages()->count())->toBe(1)
+        ->and($again->unread_count)->toBe(1);
 
     $this->service->seed('rakaca_submission', 'SUB-1', '081234567890', 'Pengajuan SUB-1');
 
