@@ -3,7 +3,7 @@
 tablet, satu kolom bergantian di ponsel. Panel konteks menjadi drawer di
 bawah 1280px. --}}
 <div wire:poll.{{ config('samvada.poll_seconds', 10) }}s
-    @keydown.escape.window="compose = false; closeChatSearch(); closeMenu()"
+    @keydown.escape.window="compose = false; closeQuickReplies(); closeChatSearch(); closeMenu()"
     @samvada-chat-started.window="compose = false; selected = $event.detail.id; mobileOpen = true; $nextTick(() => pin())"
     @contextmenu="if (! $event.target.closest('[data-samvada-message]')) { menu.open = false }"
     class="-mx-4 -mt-5 -mb-10 flex h-[calc(100dvh-var(--cms-topbar-h,4.3125rem))] overflow-hidden bg-white dark:bg-gray-900 sm:-mx-6 md:-mx-8"
@@ -11,6 +11,12 @@ bawah 1280px. --}}
         selected: @js($active?->getKey()),
         mobileOpen: @js($active !== null),
         compose: false,
+        quickReplies: @js($quickReplies ?? []),
+        quickOpen: false,
+        quickIndex: 0,
+        quickQuery: '',
+        quickAnchor: null,
+        quickCursor: null,
         panelOpen: false,
         panelWidth: Math.min(560, Math.max(320, Number(localStorage.getItem('samvada.panelWidth')) || 320)),
         panelResizing: false,
@@ -185,6 +191,77 @@ bawah 1280px. --}}
             el.style.height = 'auto';
             el.style.height = Math.min(el.scrollHeight, 140) + 'px';
         },
+        get quickMatches() {
+            const q = this.quickQuery.toLowerCase();
+            return this.quickReplies
+                .filter((reply) => reply.shortcut.toLowerCase().includes(q))
+                .slice(0, 8);
+        },
+        openQuickReplies(anchor) {
+            if (this.quickReplies.length === 0) { return; }
+            const el = this.$refs.replyInput;
+            this.quickAnchor = anchor;
+            this.quickQuery = '';
+            this.quickIndex = 0;
+            this.quickCursor = el ? [el.selectionStart, el.selectionEnd] : null;
+            this.quickOpen = true;
+        },
+        closeQuickReplies() {
+            this.quickOpen = false;
+            this.quickIndex = 0;
+        },
+        handleReplyInput(el) {
+            // Hanya di awal pesan: `/` di tengah kalimat adalah teks biasa.
+            const leading = /^\/([a-z0-9_-]*)$/i.exec(el.value);
+            if (leading) {
+                this.quickAnchor = 'slash';
+                this.quickQuery = leading[1];
+                this.quickIndex = 0;
+                this.quickOpen = this.quickReplies.length > 0;
+                return;
+            }
+            if (this.quickAnchor === 'slash') { this.quickOpen = false; }
+        },
+        quickMove(delta) {
+            const count = this.quickMatches.length;
+            if (count === 0) { return; }
+            this.quickIndex = (this.quickIndex + delta + count) % count;
+        },
+        pickQuickReply() {
+            const reply = this.quickMatches[this.quickIndex];
+            if (reply) { this.chooseQuickReply(reply); }
+        },
+        chooseQuickReply(reply) {
+            const el = this.$refs.replyInput;
+            if (! el) { return; }
+            if (this.quickAnchor === 'slash') {
+                el.value = reply.body;
+            } else {
+                const [start, end] = this.quickCursor ?? [el.value.length, el.value.length];
+                el.value = el.value.slice(0, start) + reply.body + el.value.slice(end);
+            }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            this.closeQuickReplies();
+            this.$nextTick(() => {
+                this.grow(el);
+                el.focus();
+                el.setSelectionRange(el.value.length, el.value.length);
+            });
+        },
+        onReplyKeydown(event) {
+            if (this.quickOpen) {
+                if (event.key === 'ArrowDown') { event.preventDefault(); this.quickMove(1); return; }
+                if (event.key === 'ArrowUp') { event.preventDefault(); this.quickMove(-1); return; }
+                if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); this.pickQuickReply(); return; }
+                if (event.key === 'Escape') { event.preventDefault(); this.closeQuickReplies(); return; }
+            }
+            if (event.key === 'Enter' && ! event.shiftKey) {
+                event.preventDefault();
+                if (event.target.value.trim() !== '' || this.$wire.attachment) {
+                    event.target.form.requestSubmit();
+                }
+            }
+        },
         scrollToBottom() {
             if (! this.$refs.thread) { return; }
             this.$refs.thread.scrollTop = this.$refs.thread.scrollHeight;
@@ -229,6 +306,7 @@ bawah 1280px. --}}
             this.atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
         },
         async send(form) {
+            if (this.quickOpen) { return; }
             const field = form.querySelector('textarea');
             const fileInput = form.querySelector('input[type=file]');
             const file = fileInput?.files?.[0]?.name ?? null;
@@ -381,11 +459,11 @@ bawah 1280px. --}}
                 <button type="button" wire:key="samvada-conversation-{{ $item->getKey() }}"
                     @click="open('{{ $item->getKey() }}')" @if($conversationId === $item->getKey()) aria-current="true" @endif
                     class="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
-                    :class="selected === '{{ $item->getKey() }}'
+                    :class="$data.selected === '{{ $item->getKey() }}'
                                 ? 'bg-purple-50 dark:bg-white/10'
                                 : 'hover:bg-gray-50 dark:hover:bg-white/5'">
 
-                    <span class="grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold" :class="selected === '{{ $item->getKey() }}'
+                    <span class="grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold" :class="$data.selected === '{{ $item->getKey() }}'
                                   ? 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-200'
                                   : 'bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300'">
                         {{ mb_strtoupper(mb_substr((string) $title, 0, 2)) }}
@@ -849,7 +927,31 @@ bawah 1280px. --}}
                 </div>
             @else
                 <form x-on:submit.prevent="send($el)"
-                    class="shrink-0 border-t border-gray-200 bg-white px-3 py-2.5 dark:border-white/10 dark:bg-gray-900 sm:px-4 sm:py-3">
+                    class="relative shrink-0 border-t border-gray-200 bg-white px-3 py-2.5 dark:border-white/10 dark:bg-gray-900 sm:px-4 sm:py-3">
+
+                    {{-- Balasan cepat: dibuka dari `/` di awal pesan atau tombol
+                    di toolbar. Alpine saja; isi dipilih operator, server
+                    tetap memvalidasi pesan yang dikirim. --}}
+                    <div x-show="quickOpen" x-cloak
+                        x-on:click.outside="closeQuickReplies()"
+                        class="absolute inset-x-3 bottom-full z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg scrollbar-thin scrollbar-thumb-gray-400 scrollbar-thumb-rounded-full dark:border-white/10 dark:bg-gray-800 dark:scrollbar-thumb-gray-600">
+                        <template x-for="(reply, idx) in quickMatches" :key="reply.id">
+                            <button type="button" x-on:click="chooseQuickReply(reply)"
+                                x-on:mouseenter="quickIndex = idx"
+                                :class="quickIndex === idx ? 'bg-purple-50 dark:bg-white/10' : ''"
+                                class="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors focus:outline-none">
+                                <span class="shrink-0 font-mono text-sm text-gray-900 dark:text-gray-100"
+                                    x-text="'/' + reply.shortcut"></span>
+                                <span class="min-w-0 flex-1 truncate text-xs text-gray-600 dark:text-gray-300"
+                                    x-text="reply.preview"></span>
+                            </button>
+                        </template>
+                        <p x-show="quickMatches.length === 0"
+                            class="px-3 py-4 text-center text-xs text-gray-500 dark:text-gray-400">
+                            {{ __('Tidak ada balasan cepat yang cocok.') }}
+                        </p>
+                    </div>
+
                     <div class="flex items-end gap-2">
                         <label for="samvada-attachment"
                             class="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-within:ring-2 focus-within:ring-purple-500 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
@@ -860,6 +962,16 @@ bawah 1280px. --}}
                                 x-on:change="previewAttachment($event)"
                                 accept=".jpg,.jpeg,.png,.webp,.ogg,.mp3,.pdf,.doc,.docx,.xls,.xlsx" class="sr-only">
                         </label>
+
+                        @if($quickReplies !== [])
+                            <button type="button" x-on:click="openQuickReplies('cursor')"
+                                :aria-expanded="quickOpen ? 'true' : 'false'"
+                                class="flex size-11 shrink-0 items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white"
+                                title="{{ __('Balasan cepat') }}">
+                                <x-lucide-zap class="size-5" />
+                                <span class="sr-only">{{ __('Balasan cepat') }}</span>
+                            </button>
+                        @endif
 
                         {{-- Satu bidang masukan; ring fokus dipegang oleh well, bukan textarea. --}}
                         <div class="min-w-0 flex-1 rounded-2xl border px-1.5 py-1.5 transition-colors focus-within:ring-2"
@@ -912,8 +1024,9 @@ bawah 1280px. --}}
                             </div>
 
                             <label for="samvada-reply" class="sr-only">{{ __('Ketik pesan') }}</label>
-                            <textarea id="samvada-reply" wire:model="reply" rows="1" x-on:input="grow($el)"
-                                x-on:keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); if ($el.value.trim() !== '' || $wire.attachment) { $el.form.requestSubmit(); } }"
+                            <textarea id="samvada-reply" x-ref="replyInput" wire:model="reply" rows="1"
+                                x-on:input="grow($el); handleReplyInput($el)"
+                                x-on:keydown="onReplyKeydown($event)"
                                 placeholder="{{ __('Ketik pesan') }}"
                                 class="block max-h-36 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-sm leading-relaxed text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-0 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-transparent scrollbar-thumb-rounded-full dark:scrollbar-thumb-gray-600 dark:text-gray-100 dark:placeholder-gray-400"></textarea>
                         </div>

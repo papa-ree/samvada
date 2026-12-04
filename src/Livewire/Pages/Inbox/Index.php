@@ -14,9 +14,11 @@ use Bale\Samvada\Services\ConversationService;
 use Bale\Samvada\Support\Media;
 use Bale\Wara\Facades\Wara;
 use Bale\Wara\Models\WaraClient;
+use Bale\Wara\Models\WaraQuickReply;
 use Bale\Wara\Models\WaraRoute;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -593,7 +595,41 @@ class Index extends Component
             'chatTerm' => $term,
             'matches' => $matches,
             'matchCount' => $matches->count(),
+            'quickReplies' => $this->quickReplies(),
         ]);
+    }
+
+    /**
+     * Balasan cepat global yang boleh dipakai operator ini.
+     *
+     * Memakai balasan cepat butuh `samvada.reply` (kolom balasan) sekaligus
+     * `wara.quick_reply.read`. Tabel dicek karena paket Wara bisa terpasang
+     * tanpa migration-nya dijalankan.
+     *
+     * @return array<int, array{id: string, shortcut: string, preview: string, body: string}>
+     */
+    private function quickReplies(): array
+    {
+        $user = auth()->user();
+
+        if ($user === null
+            || ! $user->can('samvada.reply')
+            || ! $user->can('wara.quick_reply.read')
+            || ! Schema::hasTable('wara_quick_replies')) {
+            return [];
+        }
+
+        return WaraQuickReply::query()
+            ->orderBy('shortcut')
+            ->limit(100)
+            ->get()
+            ->map(fn (WaraQuickReply $reply): array => [
+                'id' => (string) $reply->getKey(),
+                'shortcut' => (string) $reply->shortcut,
+                'preview' => Str::limit(Str::squish((string) $reply->body), 80),
+                'body' => (string) $reply->body,
+            ])
+            ->all();
     }
 
     /**

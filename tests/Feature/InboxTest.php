@@ -12,6 +12,7 @@ use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Models\Message;
 use Bale\Samvada\Services\ConversationService;
 use Bale\Samvada\Support\Media;
+use Bale\Wara\Models\WaraQuickReply;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -708,4 +709,43 @@ it('menolak penarikan pesan masuk', function () {
     expect($message->refresh()->status)->toBe(Message::STATUS_READ);
 
     Http::assertNothingSent();
+});
+
+it('menyajikan balasan cepat untuk operator yang berhak', function () {
+    Permission::firstOrCreate(['name' => 'wara.quick_reply.read', 'guard_name' => 'web']);
+    $this->user->givePermissionTo('wara.quick_reply.read');
+
+    WaraQuickReply::query()->create([
+        'shortcut' => 'salam',
+        'body' => 'Halo, terima kasih sudah menghubungi kami.',
+    ]);
+
+    Livewire::test(Index::class)
+        ->assertViewHas('quickReplies', fn (array $replies) => count($replies) === 1
+            && $replies[0]['shortcut'] === 'salam'
+            && $replies[0]['preview'] === 'Halo, terima kasih sudah menghubungi kami.');
+});
+
+it('menyembunyikan balasan cepat tanpa izin wara', function () {
+    WaraQuickReply::query()->create([
+        'shortcut' => 'salam',
+        'body' => 'Halo.',
+    ]);
+
+    Livewire::test(Index::class)
+        ->assertViewHas('quickReplies', fn (array $replies) => $replies === []);
+});
+
+it('menyembunyikan balasan cepat tanpa izin membalas', function () {
+    $this->user->revokePermissionTo('samvada.reply');
+    Permission::firstOrCreate(['name' => 'wara.quick_reply.read', 'guard_name' => 'web']);
+    $this->user->givePermissionTo('wara.quick_reply.read');
+
+    WaraQuickReply::query()->create([
+        'shortcut' => 'salam',
+        'body' => 'Halo.',
+    ]);
+
+    Livewire::test(Index::class)
+        ->assertViewHas('quickReplies', fn (array $replies) => $replies === []);
 });
