@@ -69,7 +69,7 @@ it('men-seed percakapan saat pengajuan rakaca baru dibuat', function () {
 
     expect($conversation)->not->toBeNull()
         ->and($conversation->contexts()->where('context_type', 'rakaca_submission')->where('context_id', $submission->getKey())->exists())->toBeTrue()
-        ->and($bodies?->contains('Pengajuan '.$submission->code.' diterima.'))->toBeTrue();
+        ->and($bodies?->contains('Pengajuan '.$submission->code.' dari '.$user->name.' untuk layanan Layanan Samvada diterima.'))->toBeTrue();
 });
 
 it('merender tautan detail pengajuan untuk petugas berizin', function () {
