@@ -343,6 +343,11 @@ bawah 1280px. --}}
         },
         init() {
             this.setPanelWidth(this.panelWidth);
+            // wire:poll me-render ulang dan membuang tinggi inline textarea; pulihkan selama masih berisi teks.
+            this.$wire.$hook('morphed', () => {
+                const el = this.$refs.replyInput;
+                if (el && el.value !== '') { this.grow(el); }
+            });
             this.pin();
             this.$nextTick(() => this.pin());
             requestAnimationFrame(() => this.pin());

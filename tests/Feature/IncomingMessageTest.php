@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\User;
 use Bale\Samvada\Enums\MessageDirection;
 use Bale\Samvada\Enums\MessageVisibility;
 use Bale\Samvada\Jobs\FetchMedia;
@@ -7,10 +8,13 @@ use Bale\Samvada\Jobs\StoreIncomingMessage;
 use Bale\Samvada\Jobs\SyncConversationNames;
 use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Models\Message;
+use Bale\Samvada\Notifications\IncomingMessageNotification;
 use Bale\Samvada\Services\ConversationService;
 use Bale\Wara\Events\WaraIncomingMessage;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Spatie\Permission\Models\Permission;
 use Tests\Concerns\RefreshTestDatabaseSafely;
 
 uses(RefreshTestDatabaseSafely::class);
@@ -269,4 +273,30 @@ it('menyimpan media masuk sebagai pending dan mengantre unduhan', function () {
         ->and($message->media['status'])->toBe(Message::MEDIA_PENDING);
 
     Queue::assertPushed(FetchMedia::class, fn ($job) => $job->messageId === $message->getKey());
+});
+
+it('mengirim web push pesan masuk ke pemegang permission samvada.read', function () {
+    Notification::fake();
+
+    $user = User::factory()->create();
+    Permission::findOrCreate('samvada.read');
+    $user->givePermissionTo('samvada.read');
+
+    runSamvadaIncomingJob(samvadaIncoming(['messageId' => 'msg-push', 'body' => 'Pesan penting']));
+
+    Notification::assertSentTo($user, IncomingMessageNotification::class, function (IncomingMessageNotification $notification) {
+        return $notification->message->body === 'Pesan penting';
+    });
+});
+
+it('tidak mengirim web push untuk pesan keluar', function () {
+    Notification::fake();
+
+    $user = User::factory()->create();
+    Permission::findOrCreate('samvada.read');
+    $user->givePermissionTo('samvada.read');
+
+    runSamvadaIncomingJob(samvadaIncoming(['messageId' => 'msg-out', 'fromMe' => true]));
+
+    Notification::assertNotSentTo($user, IncomingMessageNotification::class);
 });

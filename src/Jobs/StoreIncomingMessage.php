@@ -2,10 +2,12 @@
 
 namespace Bale\Samvada\Jobs;
 
+use Bale\Core\Support\WebPushNotifier;
 use Bale\Samvada\Enums\MessageDirection;
 use Bale\Samvada\Enums\MessageVisibility;
 use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Models\Message;
+use Bale\Samvada\Notifications\IncomingMessageNotification;
 use Bale\Samvada\Services\ConversationService;
 use Bale\Wara\Contracts\WaraGateway;
 use Bale\Wara\Events\WaraIncomingMessage;
@@ -27,8 +29,9 @@ class StoreIncomingMessage implements ShouldQueue
     public function handle(ConversationService $conversations, WaraGateway $gateway): void
     {
         $syncNames = false;
+        $created = null;
 
-        DB::transaction(function () use ($conversations, $gateway, &$syncNames): void {
+        DB::transaction(function () use ($conversations, $gateway, &$syncNames, &$created): void {
             $event = $this->event;
 
             if (
@@ -75,10 +78,17 @@ class StoreIncomingMessage implements ShouldQueue
             if (($message->media['status'] ?? null) === Message::MEDIA_PENDING) {
                 DB::afterCommit(fn () => FetchMedia::dispatch($message->getKey()));
             }
+
+            $created = $message;
         });
 
         if ($syncNames) {
             SyncConversationNames::dispatch();
+        }
+
+        // Hanya pesan masuk; push untuk balasan kita sendiri tidak berguna.
+        if ($created !== null && $created->direction === MessageDirection::In) {
+            WebPushNotifier::toPermission('samvada.read', new IncomingMessageNotification($created));
         }
     }
 
