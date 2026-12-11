@@ -10,6 +10,7 @@ use Bale\Samvada\Jobs\SyncConversationNames;
 use Bale\Samvada\Models\Context;
 use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Models\Message;
+use Bale\Samvada\Services\ContextResolver;
 use Bale\Samvada\Services\ConversationService;
 use Bale\Samvada\Support\Media;
 use Bale\Wara\Facades\Wara;
@@ -586,8 +587,12 @@ class Index extends Component
                 'id' => (string) $context->context_id,
             ])->values()->all();
 
+        $conversations = $this->conversations;
+
         return view('samvada::livewire.pages.inbox.index', [
             'active' => $active,
+            'conversations' => $conversations,
+            'badges' => app(ContextResolver::class)->badges($conversations),
             'messages' => $messages,
             'hasOlder' => $hasOlder,
             'contextRefs' => $contextRefs,

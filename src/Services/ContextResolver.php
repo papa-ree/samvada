@@ -2,9 +2,11 @@
 
 namespace Bale\Samvada\Services;
 
+use Bale\Samvada\Contracts\ContextBadges;
 use Bale\Samvada\Models\Context;
 use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\Support\ContactContext;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -53,5 +55,61 @@ final class ContextResolver
             source: $provider->source(),
             emptyMessage: __('Data terkait tidak tersedia.'),
         );
+    }
+
+    /**
+     * Penanda warna per percakapan dari provider yang mendukung.
+     *
+     * Satu query per jenis konteks untuk seluruh daftar chat, bukan satu query
+     * per baris.
+     *
+     * @param  Collection<int, Conversation>  $conversations
+     * @return array<string, list<array{class: string, label: string}>>
+     */
+    public function badges(Collection $conversations): array
+    {
+        $idsByType = [];
+
+        foreach ($conversations as $conversation) {
+            foreach ($conversation->contexts as $context) {
+                $idsByType[(string) $context->context_type][] = (string) $context->context_id;
+            }
+        }
+
+        $resolved = [];
+
+        foreach ($idsByType as $type => $ids) {
+            $provider = $this->registry->provider($type);
+
+            if (! $provider instanceof ContextBadges) {
+                continue;
+            }
+
+            try {
+                $resolved[$type] = $provider->badges(array_values(array_unique($ids)));
+            } catch (Throwable $e) {
+                // Daftar chat tidak boleh jatuh karena satu provider.
+                report($e);
+            }
+        }
+
+        $badges = [];
+
+        foreach ($conversations as $conversation) {
+            $chips = [];
+
+            foreach ($conversation->contexts as $context) {
+                foreach ($resolved[(string) $context->context_type][(string) $context->context_id] ?? [] as $chip) {
+                    // Chip hanya berwarna, jadi warna kembar tidak perlu diulang.
+                    $chips[$chip['class']] = $chip;
+                }
+            }
+
+            if ($chips !== []) {
+                $badges[(string) $conversation->getKey()] = array_slice(array_values($chips), 0, 3);
+            }
+        }
+
+        return $badges;
     }
 }

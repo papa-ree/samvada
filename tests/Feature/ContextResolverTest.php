@@ -3,7 +3,9 @@
 use App\Models\User;
 use Bale\Frasasti\Models\Aduan;
 use Bale\Frasasti\Models\AduanCategory;
+use Bale\Samvada\Contracts\ContextBadges;
 use Bale\Samvada\Contracts\ContextProvider;
+use Bale\Samvada\Models\Conversation;
 use Bale\Samvada\SamvadaServiceProvider;
 use Bale\Samvada\Services\ContextRegistry;
 use Bale\Samvada\Services\ContextResolver;
@@ -124,6 +126,117 @@ it('menampilkan kartu kosong bila data provider sudah tidak ada', function () {
     expect($contexts)->toHaveCount(1)
         ->and($contexts[0]->source)->toBe('Sumber Uji')
         ->and($contexts[0]->matched())->toBeFalse();
+});
+
+function samvadaFakeBadgeProvider(array $badges): ContextProvider
+{
+    return new class($badges) implements ContextBadges, ContextProvider
+    {
+        public function __construct(private readonly array $badges) {}
+
+        public function type(): string
+        {
+            return 'fake_thing';
+        }
+
+        public function source(): string
+        {
+            return 'Sumber Uji';
+        }
+
+        public function resolve(string $id): ?ContactContext
+        {
+            return null;
+        }
+
+        public function phoneLinks(): iterable
+        {
+            yield '1' => '6281234567890';
+        }
+
+        public function badges(array $ids): array
+        {
+            return array_intersect_key($this->badges, array_flip($ids));
+        }
+    };
+}
+
+it('mengumpulkan penanda warna per percakapan tanpa mengulang warna kembar', function () {
+    app(ContextRegistry::class)->register(samvadaFakeBadgeProvider([
+        '42' => [['class' => 'bg-sky-500', 'label' => 'Layanan A']],
+        '43' => [['class' => 'bg-sky-500', 'label' => 'Layanan B']],
+    ]));
+
+    foreach (['42', '43'] as $id) {
+        $this->conversation->contexts()->create([
+            'context_type' => 'fake_thing',
+            'context_id' => $id,
+        ]);
+    }
+
+    $badges = app(ContextResolver::class)->badges(
+        Conversation::query()->with('contexts')->get()
+    );
+
+    expect($badges)->toHaveCount(1)
+        ->and($badges[$this->conversation->getKey()])->toHaveCount(1)
+        ->and($badges[$this->conversation->getKey()][0]['class'])->toBe('bg-sky-500');
+});
+
+it('membatasi penanda warna menjadi tiga per percakapan', function () {
+    $badges = [];
+
+    foreach (range(1, 4) as $i) {
+        $badges[(string) $i] = [['class' => 'bg-tone-'.$i, 'label' => 'Layanan '.$i]];
+
+        $this->conversation->contexts()->create([
+            'context_type' => 'fake_thing',
+            'context_id' => (string) $i,
+        ]);
+    }
+
+    app(ContextRegistry::class)->register(samvadaFakeBadgeProvider($badges));
+
+    $result = app(ContextResolver::class)->badges(
+        Conversation::query()->with('contexts')->get()
+    );
+
+    expect($result[$this->conversation->getKey()])->toHaveCount(3);
+});
+
+it('tidak memberi penanda untuk provider tanpa dukungan warna', function () {
+    app(ContextRegistry::class)->register(samvadaFakeProvider());
+
+    $this->conversation->contexts()->create([
+        'context_type' => 'fake_thing',
+        'context_id' => '42',
+    ]);
+
+    expect(app(ContextResolver::class)->badges(
+        Conversation::query()->with('contexts')->get()
+    ))->toBe([]);
+});
+
+it('memberi penanda aduan hanya selama aduan belum selesai', function () {
+    $category = AduanCategory::factory()->create();
+    $aduan = Aduan::factory()->create([
+        'wa_number' => '6281234567890',
+        'aduan_category_id' => $category->id,
+        'status' => 'pending',
+    ]);
+
+    app(ConversationService::class)->link('frasasti_aduan', $aduan->getKey(), '6281234567890');
+
+    $conversations = Conversation::query()->with('contexts')->get();
+    $chips = app(ContextResolver::class)->badges($conversations)[$this->conversation->getKey()];
+
+    expect($chips)->toHaveCount(1)
+        ->and($chips[0]['class'])->toContain('border-teal-500')
+        ->and($chips[0]['label'])->toContain('Aduan');
+
+    $aduan->update(['status' => 'done']);
+
+    expect(app(ContextResolver::class)->badges($conversations))->toBe([]);
 });
 
 it('menyembunyikan aksi aduan dari pengguna tanpa izin', function () {

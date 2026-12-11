@@ -138,6 +138,31 @@ it('ambil alih ditolak tanpa izin submission.update', function () {
         ->toThrow(HttpException::class);
 });
 
+it('memberi penanda warna sesuai warna layanan pengajuan', function () {
+    $user = User::factory()->create();
+    $submission = rakacaSubmissionFor($user, '081234567890');
+    $submission->form->service->update(['color' => 'sky']);
+
+    $chips = (new SubmissionContextProvider)->badges([(string) $submission->getKey()]);
+
+    expect($chips[$submission->getKey()])->toHaveCount(1)
+        ->and($chips[$submission->getKey()][0]['class'])->toBe('bg-sky-500')
+        ->and($chips[$submission->getKey()][0]['label'])->toContain('Layanan Samvada');
+});
+
+it('menyembunyikan penanda pengajuan yang sudah selesai atau dibatalkan', function () {
+    $user = User::factory()->create();
+    $submission = rakacaSubmissionFor($user, '081234567890');
+    $provider = new SubmissionContextProvider;
+    $ids = [(string) $submission->getKey()];
+
+    $submission->update(['status' => SubmissionStatus::Selesai->value]);
+    expect($provider->badges($ids))->toBe([]);
+
+    $submission->update(['status' => SubmissionStatus::Dibatalkan->value]);
+    expect($provider->badges($ids))->toBe([]);
+});
+
 it('menyembunyikan tautan pengajuan tanpa izin submission.read', function () {
     $user = User::factory()->create();
     rakacaSubmissionFor($user, '081234567890');

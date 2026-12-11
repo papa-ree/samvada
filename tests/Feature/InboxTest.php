@@ -615,6 +615,19 @@ it('menampilkan konteks aduan di panel kanan', function () {
         ->assertSee($aduan->ref_code);
 });
 
+it('menampilkan chip warna konteks aduan di daftar percakapan', function () {
+    app(AduanService::class)->store([
+        'nama_lengkap' => 'Budi Santoso',
+        'nip' => '123456781234567890',
+        'wa_number' => '081234567890',
+        'aduan_category_id' => AduanCategory::factory()->create()->id,
+        'deskripsi' => 'Keluhan layanan TIK',
+    ]);
+
+    Livewire::test(Index::class)
+        ->assertSee('border-teal-500');
+});
+
 it('menampilkan maksimal tiga data terkait terbaru dengan tombol lebih banyak', function () {
     $conversation = app(ConversationService::class)->forPhone('081234567890');
 

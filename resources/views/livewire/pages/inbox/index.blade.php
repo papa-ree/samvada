@@ -455,7 +455,7 @@ bawah 1280px. --}}
             'min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-gray-400 dark:scrollbar-thumb-gray-600 scrollbar-track-gray-200 dark:scrollbar-track-gray-800 scrollbar-thumb-rounded-full',
             'hidden' => $searchScope === 'notes',
         ])>
-            @forelse($this->conversations as $item)
+            @forelse($conversations as $item)
                 @php
                     $title = $item->name ?? ($item->type === 'group' ? $item->group_jid : $item->phone);
                     $last = $item->messages()->latest('created_at')->first();
@@ -502,6 +502,16 @@ bawah 1280px. --}}
                                 </span>
                             @endif
                         </span>
+
+                        @php $chips = $badges[$item->getKey()] ?? []; @endphp
+                        @if($chips !== [])
+                            <span class="mt-1 flex items-center gap-1">
+                                @foreach($chips as $chip)
+                                    <span class="h-1.5 w-4 shrink-0 rounded-full {{ $chip['class'] }}"
+                                          role="img" title="{{ $chip['label'] }}" aria-label="{{ $chip['label'] }}"></span>
+                                @endforeach
+                            </span>
+                        @endif
                     </span>
                 </button>
             @empty
