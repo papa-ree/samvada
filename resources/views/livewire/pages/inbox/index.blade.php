@@ -188,8 +188,9 @@ bawah 1280px. --}}
             this.$wire.set('attachment', null);
         },
         grow(el) {
+            // Batas tinggi dipegang CSS (max-h), bukan angka kedua di sini.
             el.style.height = 'auto';
-            el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+            el.style.height = el.scrollHeight + 'px';
         },
         get quickMatches() {
             const q = this.quickQuery.toLowerCase();
@@ -1043,7 +1044,7 @@ bawah 1280px. --}}
                                 x-on:input="grow($el); handleReplyInput($el)"
                                 x-on:keydown="onReplyKeydown($event)"
                                 placeholder="{{ __('Ketik pesan') }}"
-                                class="block max-h-36 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-sm leading-relaxed text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-0 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-transparent scrollbar-thumb-rounded-full dark:scrollbar-thumb-gray-600 dark:text-gray-100 dark:placeholder-gray-400"></textarea>
+                                class="block max-h-36 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-sm leading-relaxed text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-0 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-transparent scrollbar-thumb-rounded-full dark:scrollbar-thumb-gray-600 dark:text-gray-100 dark:placeholder-gray-400 lg:max-h-[15rem] lg:min-h-[8rem]"></textarea>
                         </div>
 
                         <button type="submit" wire:loading.attr="disabled" wire:target="attachment"
